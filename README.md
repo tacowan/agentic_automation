@@ -1,101 +1,60 @@
 # Charles submission automation
 
-Push Charles session files to `submissions/` on `main` and a **GitHub Agentic
-Workflow** invokes a real, headless Copilot sample agent. Web uploads and merged
-pull requests work too. Local commits alone do not trigger it.
+One ordinary GitHub Actions workflow invokes a headless Copilot sample agent
+when Charles files are pushed to `main`. No Agentic Workflows compiler, generated
+lock file, or Python helper is required.
 
-The sample only confirms invocation and file presence/size. It does **not** read
-capture contents or perform analytics validation.
+**Flow:** push Charles files -> Actions checks out the commit -> Copilot runs
+the sample agent -> acknowledgment appears in the run log.
 
 > **This repository is public. Use synthetic files only.** Real captures can
 > contain credentials, cookies, personal data, and internal endpoints. Use an
-> approved private repository and review data handling before real submissions.
+> approved private repository before submitting actual captures.
 
-## Setup
+## Setup and demo
 
-1. Enable GitHub Actions and have an account entitled to use Copilot.
-2. Configure inference authentication. This personal-repository example follows
-   [gh-aw's documented personal-repository setup][auth]: store an approved
-   fine-grained token with the **Copilot Requests** account permission in the
-   repository Actions secret **`COPILOT_GITHUB_TOKEN`**. Do not paste it into a
-   prompt, source file, or command argument. Use the GitHub secrets UI.
-3. Install the [Agentic Workflows compiler][quickstart]:
-   `gh extension install github/gh-aw`. This workflow was compiled with v1.2.2.
-   The documented authoring environments are Linux, macOS, or Windows with WSL.
-4. Run `gh aw compile charles-submission` after changing workflow frontmatter.
-   Commit both `.github/workflows/charles-submission.md` and the generated
-   `.github/workflows/charles-submission.lock.yml`; never hand-edit the lock.
-5. Land the workflow, sample agent, and helper scripts on `main`.
+1. Enable GitHub Actions and use an account entitled to use Copilot CLI.
+2. Create an approved fine-grained token with your personal account as
+   **Resource owner**. Under **Permissions > Account > Add permissions**, select
+   **Copilot Requests**. In the repository's **Settings > Secrets and variables >
+   Actions**, save it as a **repository secret** named **`COPILOT_GITHUB_TOKEN`**.
+   Never put the token in source or chat.
+3. Land `.github/workflows/charles-submission.yml` and the sample agent on `main`.
+4. Push or web-upload a synthetic `submissions/demo.chlz` file to `main`.
+   Plain text saying `Synthetic placeholder, not a Charles capture` is enough
+   for this presence-only demo; it is not a valid Charles session.
+5. Open **Actions > Charles submission > acknowledge > Invoke the sample agent**.
+   The log should say `Submission agent invoked`, identify the commit, and list
+   the submitted files it observed.
 
-For an organization repository with supported centralized Copilot billing,
-prefer `copilot-requests: write` alongside `contents: read` in the workflow
-permissions, then recompile; gh-aw uses the per-run Actions token instead of a
-stored PAT. Confirm organization policy first. GitHub's general CLI documentation
-also describes personal-repository Actions-token billing, but gh-aw's auth
-reference currently limits its documented secretless path to organizations;
-verify runtime support before removing the personal-repository secret.
+The workflow installs a pinned Copilot CLI version and invokes it directly with
+`--agent submission-receipt --prompt ...`. The instructions live in
+`.github/agents/submission-receipt.agent.md`; replace those instructions later
+when integrating the existing validation agent.
 
-The agent job has read-only repository access. This compiler release retains
-`issues: write` on its generated conclusion job even with reporting disabled;
-all issue/comment creation and failure-reporting outputs are explicitly
-disabled in the authored workflow.
+## Behavior and boundaries
 
-## Try it
+- Watches `.chlz` and legacy `.chls` files beneath `submissions/`, including
+  nested directories and mixed-case extensions. `.chz` is not watched.
+- Compares the entire push's before/after commits, not just its last commit.
+  Added/modified files and rename destinations count; deletions do not.
+- Skips the agent if no eligible files remain. Local commits, pushes to other
+  branches, and unrelated changes do not invoke it. Merging a PR into `main`
+  does, if it changes eligible files. Standard GitHub path-filter limits apply.
+- Gives the agent only a shell tool with `ls` preapproved, to confirm file
+  presence. No capture parsing, receipt system, artifacts, comments, commits,
+  or external notifications are configured.
+- The job has `contents: read` and does not persist checkout credentials.
+  Direct CLI invocation does **not** provide the Agentic Workflows sandbox.
+  Use trusted workflow/agent instructions and synthetic data for this demo.
+- Installation/authentication/CLI errors fail the run. The acknowledgment is
+  the agent's response, not an independently verified receipt. Inspect its log;
+  a successful exit alone is not proof that all files were observed.
 
-Using GitHub's web upload or an ordinary Git push, add a small **synthetic**
-file such as `submissions/demo.chlz` to `main`. For this metadata-only demo,
-plain text saying `Synthetic placeholder, not a Charles capture` is sufficient.
-It is **not** a valid Charles session and proves nothing about parsing.
+Workflow changes are ordinary YAML edits; no compilation is needed. Changing
+the trigger or Copilot invocation requires no Python code.
 
-Open **Actions**, select **Charles submission**, and inspect the agent job's
-summary. Download `charles-receipt-<run-id>-<attempt>` for:
+See [GitHub's Copilot CLI in Actions documentation][actions] for authentication
+alternatives and the additional guardrails provided by Agentic Workflows.
 
-- `inventory.json`: the files detected across the entire push.
-- `acknowledgment.json`: produced only when the agent invokes its receipt tool.
-- `summary.md`: the verified acknowledgment.
-
-Authentication or agent failures fail the run; an inventory without an
-acknowledgment is not a successful demonstration. The workflow never creates
-issues, comments, commits, or external notifications. Artifacts expire after
-seven days and inherit repository visibility/access policy.
-
-## Intake contract
-
-Files beneath `submissions/`, including nested directories, are eligible when
-their extension is `.chlz` or legacy `.chls` (case-insensitive). `.chz` is not
-watched. Added and updated files count, including rename destinations. Deletions
-and unrelated file types do not invoke the agent.
-
-Discovery compares the push's `before` and `after` commits, not just the last
-commit. On an initial branch push it inventories eligible files at `after`.
-Missing comparison commits, a wrong checkout, symlinks, missing files, and
-receipt mismatches fail explicitly. The exact event commit is checked out even
-if another push has since advanced `main`. Each push runs independently; newer
-pushes do not cancel older submissions. Ordinary GitHub push path-filter limits
-apply; this is a small-submission POC, not a guaranteed bulk-ingestion service.
-
-The agent's task-specific command is the metadata acknowledgment helper;
-gh-aw also enables its standard shell utilities. Editing, native file-reading
-tools, and GitHub API tools are disabled for the sample agent. The helper uses
-structured JSON and filesystem metadata, never capture contents or filenames
-as executable commands. This is not a filesystem data-loss-prevention boundary:
-use synthetic files only. It records repository, commit, run, attempt, paths,
-and sizes. Existing validation-agent instructions are intentionally not included;
-the later integration point is
-`.github/agents/submission-receipt.agent.md` and the workflow's `engine.agent`.
-Real validation will require a separate tool/data-access review.
-
-## Development
-
-Run focused, dependency-free tests and compile validation from the repository:
-
-```text
-python -m unittest discover -s scripts -p "test_*.py" -v
-gh aw compile charles-submission --validate
-```
-
-Local tests exercise discovery and receipt checking, not hosted inference.
-Only a successful push-triggered Copilot run establishes end-to-end operation.
-
-[auth]: https://github.github.com/gh-aw/reference/auth/
-[quickstart]: https://github.github.com/gh-aw/setup/quick-start/
+[actions]: https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/automate-with-actions
