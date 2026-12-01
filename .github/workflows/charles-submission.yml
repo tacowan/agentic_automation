@@ -55,5 +55,5 @@ jobs:
           Submitted paths (Git-quoted when necessary):
           $(cat "$RUNNER_TEMP/charles-files.txt")"
           copilot --agent submission-receipt --prompt "$prompt" \
-            --no-ask-user --disable-builtin-mcps --available-tools shell \
+            --no-ask-user --disable-builtin-mcps --available-tools bash \
             --allow-tool 'shell(ls)' -s
